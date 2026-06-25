@@ -1,0 +1,55 @@
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@400;500;600;700&display=swap');
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg: #0a0e17;
+  --surface: #111827;
+  --border: #1e293b;
+  --accent: #22d3ee;
+  --danger: #f43f5e;
+  --warn: #fbbf24;
+  --success: #34d399;
+  --text: #e2e8f0;
+  --muted: #94a3b8;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Space Grotesk', system-ui, sans-serif;
+}
+
+code, pre, .mono {
+  font-family: 'JetBrains Mono', monospace;
+}
+
+.card {
+  @apply rounded-xl border border-slate-800 bg-slate-900/60 backdrop-blur p-4;
+}
+
+.btn {
+  @apply px-4 py-2 rounded-lg font-medium transition-all text-sm;
+}
+
+.btn-primary {
+  @apply btn bg-cyan-500/20 text-cyan-300 border border-cyan-500/40 hover:bg-cyan-500/30;
+}
+
+.btn-danger {
+  @apply btn bg-rose-500/20 text-rose-300 border border-rose-500/40 hover:bg-rose-500/30;
+}
+
+.btn-ghost {
+  @apply btn bg-slate-800 text-slate-300 border border-slate-700 hover:bg-slate-700;
+}
+
+.badge {
+  @apply inline-flex items-center px-2 py-0.5 rounded text-xs font-medium;
+}
+
+.badge-block { @apply badge bg-rose-500/20 text-rose-300; }
+.badge-allow { @apply badge bg-emerald-500/20 text-emerald-300; }
+.badge-approval { @apply badge bg-amber-500/20 text-amber-300; }
