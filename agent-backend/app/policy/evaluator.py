@@ -1,0 +1,167 @@
+"""Self-contained Policy Decision Point — deterministic, fail-closed."""
+
+from __future__ import annotations
+
+import fnmatch
+import re
+from typing import Any
+
+from app.policy.budget import BudgetTracker
+from app.policy.rules import PolicyDecision, PolicyEffect, PolicyRule, ToolCallIntent
+from app.policy.validators import validate_allowed_values, validate_path_prefix, validate_regex
+
+
+class PolicyEvaluator:
+    """Evaluates tool call intents against ordered policy rules.
+
+    Precedence: DENY (BLOCK/VALIDATE fail/BUDGET exceed) > REQUIRE_APPROVAL > ALLOW
+    """
+
+    def __init__(self, budget_tracker: BudgetTracker | None = None) -> None:
+        self._rules: list[PolicyRule] = []
+        self._budget = budget_tracker or BudgetTracker()
+
+    @property
+    def budget_tracker(self) -> BudgetTracker:
+        return self._budget
+
+    def set_rules(self, rules: list[PolicyRule]) -> None:
+        self._rules = sorted(
+            [r for r in rules if r.enabled],
+            key=lambda r: r.priority,
+        )
+
+    def get_rules(self) -> list[PolicyRule]:
+        return list(self._rules)
+
+    def evaluate(self, intent: ToolCallIntent) -> PolicyDecision:
+        matched: list[str] = []
+        conflicts: list[str] = []
+        validation_errors: list[str] = []
+
+        has_block = False
+        has_approval = False
+        has_allow = False
+        block_reason = ""
+        approval_reason = ""
+
+        for rule in self._rules:
+            if not self._matches(intent, rule):
+                continue
+
+            matched.append(rule.id)
+
+            if rule.effect == PolicyEffect.BLOCK:
+                has_block = True
+                block_reason = rule.params.get("reason", f"Blocked by rule '{rule.name}'")
+                if has_allow:
+                    conflicts.append(f"Rule '{rule.id}' BLOCK overrides prior ALLOW")
+
+            elif rule.effect == PolicyEffect.REQUIRE_APPROVAL:
+                if not has_block:
+                    has_approval = True
+                    approval_reason = rule.params.get("reason", f"Approval required by rule '{rule.name}'")
+
+            elif rule.effect == PolicyEffect.VALIDATE:
+                errors = self._run_validation(intent.arguments, rule.params)
+                if errors:
+                    validation_errors.extend(errors)
+                    has_block = True
+                    block_reason = "; ".join(errors)
+                    if has_allow:
+                        conflicts.append(f"Rule '{rule.id}' VALIDATE fail overrides prior ALLOW")
+
+            elif rule.effect == PolicyEffect.BUDGET:
+                limit = int(rule.params.get("token_limit", 50000))
+                self._budget.set_limit(intent.conversation_id, limit)
+                ok, msg = self._budget.check(intent.conversation_id, intent.tokens_used)
+                if not ok:
+                    has_block = True
+                    block_reason = msg
+                    if has_allow:
+                        conflicts.append(f"Rule '{rule.id}' BUDGET exceeded overrides prior ALLOW")
+
+            elif rule.effect == PolicyEffect.ALLOW:
+                if has_block:
+                    conflicts.append(f"Rule '{rule.id}' ALLOW overridden by prior BLOCK")
+                elif not has_block:
+                    has_allow = True
+
+        if validation_errors:
+            return PolicyDecision(
+                effect=PolicyEffect.BLOCK,
+                allowed=False,
+                reason="; ".join(validation_errors),
+                matched_rules=matched,
+                conflicts=conflicts,
+                validation_errors=validation_errors,
+            )
+
+        if has_block:
+            return PolicyDecision(
+                effect=PolicyEffect.BLOCK,
+                allowed=False,
+                reason=block_reason or "Blocked by policy",
+                matched_rules=matched,
+                conflicts=conflicts,
+            )
+
+        if has_approval:
+            return PolicyDecision(
+                effect=PolicyEffect.REQUIRE_APPROVAL,
+                allowed=False,
+                requires_approval=True,
+                reason=approval_reason or "Human approval required",
+                matched_rules=matched,
+                conflicts=conflicts,
+            )
+
+        return PolicyDecision(
+            effect=PolicyEffect.ALLOW,
+            allowed=True,
+            reason="Allowed by policy (default allow if no deny rules match)",
+            matched_rules=matched,
+            conflicts=conflicts,
+        )
+
+    def dry_run(self, intent: ToolCallIntent, candidate_rule: PolicyRule) -> PolicyDecision:
+        """Test what would happen if candidate_rule were added."""
+        rules = self._rules + [candidate_rule]
+        evaluator = PolicyEvaluator(self._budget)
+        evaluator.set_rules(rules)
+        return evaluator.evaluate(intent)
+
+    def _matches(self, intent: ToolCallIntent, rule: PolicyRule) -> bool:
+        m = rule.match
+        if m.tool_pattern and not fnmatch.fnmatch(intent.tool_name, m.tool_pattern):
+            return False
+        if m.server_pattern and not fnmatch.fnmatch(intent.server_name, m.server_pattern):
+            return False
+        if m.arg_path and m.arg_pattern:
+            from app.policy.validators import get_nested_value
+
+            value = get_nested_value(intent.arguments, m.arg_path) if "." in m.arg_path else intent.arguments.get(m.arg_path)
+            if value is None:
+                return False
+            if not re.search(m.arg_pattern, str(value)):
+                return False
+        return True
+
+    def _run_validation(self, arguments: dict[str, Any], params: dict[str, Any]) -> list[str]:
+        errors: list[str] = []
+        vtype = params.get("type", "")
+
+        if vtype == "path_prefix":
+            err = validate_path_prefix(arguments, params["arg_path"], params["prefix"])
+            if err:
+                errors.append(err)
+        elif vtype == "regex":
+            err = validate_regex(arguments, params["arg_path"], params["pattern"])
+            if err:
+                errors.append(err)
+        elif vtype == "allowed_values":
+            err = validate_allowed_values(arguments, params["arg_path"], params["allowed"])
+            if err:
+                errors.append(err)
+
+        return errors
