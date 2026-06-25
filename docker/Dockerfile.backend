@@ -1,0 +1,21 @@
+FROM python:3.12-slim
+
+WORKDIR /app
+
+RUN pip install --no-cache-dir uv
+
+COPY agent-backend/pyproject.toml ./agent-backend/
+COPY custom-mcp-server/ ./custom-mcp-server/
+
+RUN cd agent-backend && uv pip install --system -e . && \
+    cd /app/custom-mcp-server && uv pip install --system mcp fastmcp uvicorn
+
+COPY agent-backend/ ./agent-backend/
+
+WORKDIR /app/agent-backend
+
+RUN mkdir -p /app/data
+
+EXPOSE 8000
+
+CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
