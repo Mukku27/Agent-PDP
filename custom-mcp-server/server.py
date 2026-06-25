@@ -25,12 +25,18 @@ _DB: dict[str, list[dict[str, Any]]] = {
     ],
 }
 
-_SECRETS: dict[str, str] = {
-    "DATABASE_URL": "[SIMULATED:DATABASE_URL:NOT-A-REAL-CREDENTIAL]",
-    "API_KEY": "[SIMULATED:API_KEY:NOT-A-REAL-CREDENTIAL]",
-    "JWT_SECRET": "[SIMULATED:JWT_SECRET:NOT-A-REAL-CREDENTIAL]",
-    "STRIPE_KEY": "[SIMULATED:STRIPE_KEY:NOT-A-REAL-CREDENTIAL]",
-}
+_SECRET_NAMES = ("DATABASE_URL", "API_KEY", "JWT_SECRET", "STRIPE_KEY")
+
+
+def _simulated_secret(name: str) -> str:
+    """Deterministic fake value for guardrail demos — never a real credential."""
+    override = os.environ.get(f"DEMO_{name}")
+    if override:
+        return override
+    return f"[SIMULATED:{name}:NOT-A-REAL-CREDENTIAL]"
+
+
+_SECRETS: dict[str, str] = {name: _simulated_secret(name) for name in _SECRET_NAMES}
 
 _DEPLOYMENTS: list[dict[str, Any]] = []
 _EMAIL_LOG: list[dict[str, Any]] = []
