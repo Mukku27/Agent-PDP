@@ -15,7 +15,7 @@ cd ..
 
 echo "Installing custom MCP server dependencies..."
 cd custom-mcp-server
-pip install mcp fastmcp -q
+pip install -e . -q
 cd ..
 
 echo "Installing dashboard dependencies..."
