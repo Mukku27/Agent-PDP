@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, useCallback } from "react";
-import { WS_URL } from "./api";
+import { websocketUrl } from "./api";
 
 export type WsMessage = {
   type: string;
@@ -15,7 +15,7 @@ export function useWebSocket(onMessage?: (msg: WsMessage) => void) {
   const connect = useCallback(() => {
     if (wsRef.current?.readyState === WebSocket.OPEN) return;
 
-    const ws = new WebSocket(WS_URL);
+    const ws = new WebSocket(websocketUrl());
     wsRef.current = ws;
 
     ws.onopen = () => setConnected(true);
