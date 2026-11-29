@@ -1,13 +1,25 @@
 const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 const WS_URL = process.env.NEXT_PUBLIC_WS_URL || "ws://localhost:8000/api/ws";
+const API_TOKEN = process.env.NEXT_PUBLIC_API_TOKEN || "";
 
-export { API_URL, WS_URL };
+export { API_URL, WS_URL, API_TOKEN };
+
+export function websocketUrl(): string {
+  if (!API_TOKEN) return WS_URL;
+  const join = WS_URL.includes("?") ? "&" : "?";
+  return `${WS_URL}${join}token=${encodeURIComponent(API_TOKEN)}`;
+}
+
+function authHeaders(): HeadersInit {
+  return API_TOKEN ? { Authorization: `Bearer ${API_TOKEN}` } : {};
+}
 
 export async function api<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(`${API_URL}/api${path}`, {
     ...options,
     headers: {
       "Content-Type": "application/json",
+      ...authHeaders(),
       ...options?.headers,
     },
   });

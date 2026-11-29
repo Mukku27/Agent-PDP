@@ -51,6 +51,6 @@ Every decision, execution, tool error, and quarantined result is appended to a h
 
 ## Operator console
 
-The Next.js console is a client of the API. It lists rules, pending approvals, the audit chain, connected servers, and a dry-run form. A WebSocket on `/api/ws` pushes the same events the API persists in the conversation, so a second view of the console sees an approval without waiting for the chat request to finish.
+The Next.js console is a client of the API. It lists rules, pending approvals, the audit chain, connected servers, and a dry-run form. When `NEXT_PUBLIC_API_TOKEN` is set it sends that value as a bearer token and on the websocket query string. A WebSocket on `/api/ws` pushes decisions and approvals, so a second view of the console sees a hold without waiting for the chat request to finish.
 
 The chat request itself stays open while an approval is pending. That is what lets the model continue with the tool result after a person approves. The hold ends at `APPROVAL_TTL_SECONDS` (five minutes by default) with a deny.

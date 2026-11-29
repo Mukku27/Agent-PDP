@@ -45,7 +45,7 @@ cd dashboard && npm run dev
 
 Open http://localhost:3000. The API reference is at http://localhost:8000/docs.
 
-Leave `API_TOKEN` empty on your own machine. Set it before the API is reachable from anywhere else. `ALLOW_STDIO_REGISTRATION` stays false unless you intend the API to start local processes. See [SECURITY.md](SECURITY.md).
+Leave `API_TOKEN` empty on your own machine. Set it before the API is reachable from anywhere else, and set `NEXT_PUBLIC_API_TOKEN` to the same value so the console can send it. `ALLOW_STDIO_REGISTRATION` stays false unless you intend the API to start local processes. See [SECURITY.md](SECURITY.md).
 
 Docker Compose runs the backend, the dashboard, and the simulated MCP server:
 
