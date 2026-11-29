@@ -5,10 +5,20 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import (
+    APIRouter,
+    HTTPException,
+    WebSocket,
+    WebSocketDisconnect,
+    WebSocketException,
+    status,
+)
 from pydantic import BaseModel, Field
 
+from app.config import settings
+from app.mcp.registration import RegistrationError, check_registration
 from app.policy.rules import PolicyEffect, PolicyRule, RuleMatch, ToolCallIntent
+from app.security.auth import token_matches
 from app.state import app_state
 
 router = APIRouter()
@@ -139,15 +149,21 @@ async def list_mcp_servers():
 
 @router.post("/mcp/servers")
 async def register_mcp_server(req: MCPServerRequest):
+    try:
+        normalized_url = check_registration(req.transport, req.command, req.url)
+    except RegistrationError as exc:
+        raise HTTPException(exc.status_code, str(exc)) from exc
+    if normalized_url is not None:
+        req.url = normalized_url
+
     record = await app_state.mcp_server_store.create(req.model_dump())
     try:
-        if req.transport == "stdio" and req.command:
-            await app_state.mcp_manager.connect_stdio(req.name, req.command, req.args)
-        elif req.transport == "sse" and req.url:
-            await app_state.mcp_manager.connect_sse(req.name, req.url)
+        if req.transport == "stdio":
+            await app_state.mcp_manager.connect_stdio(req.name, req.command or "", req.args)
         else:
-            raise HTTPException(400, "Invalid transport configuration")
+            await app_state.mcp_manager.connect_sse(req.name, req.url or "")
     except Exception as e:
+        await app_state.mcp_server_store.delete(record.id)
         raise HTTPException(500, f"Failed to connect MCP server: {e}") from e
 
     tools = app_state.mcp_manager.get_all_tools()
@@ -258,6 +274,8 @@ async def chat(req: ChatRequest):
 
 @router.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket):
+    if not token_matches(websocket.query_params.get("token", ""), settings.api_token):
+        raise WebSocketException(code=status.WS_1008_POLICY_VIOLATION)
     await app_state.ws_manager.connect(websocket)
     try:
         while True:

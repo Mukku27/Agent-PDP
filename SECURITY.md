@@ -2,13 +2,13 @@
 
 ArmorIQ Mini is a local control plane for experimenting with policy around tool-using agents. It is not a multi-tenant service, and the default configuration has no authentication.
 
-## Do not expose it
+## Do not expose it without a token
 
-The API binds to `0.0.0.0` inside Docker so the compose network can reach it. On a host, do not publish ports 8000, 3000, or 8100 to the internet.
+The API binds to `0.0.0.0` inside Docker so the compose network can reach it. On a host, do not publish ports 8000, 3000, or 8100 to the internet until `API_TOKEN` is set.
 
-`POST /api/mcp/servers` with `transport=stdio` starts a local process chosen by the caller. Treat that endpoint as remote code execution. Keep it on a machine you trust, or leave the process unreachable from other hosts.
+When `API_TOKEN` is set, every `/api` route except `/api/health` requires `Authorization: Bearer <token>`. The websocket requires the same value in the `token` query parameter. An empty token leaves those routes open, which is the local default.
 
-The dashboard and API share no session secret in this version. Anyone who can reach the API can change rules, approve calls, and read the audit log.
+`POST /api/mcp/servers` with `transport=stdio` starts a local process chosen by the caller. That route is rejected unless `ALLOW_STDIO_REGISTRATION=true`. Leave the flag false unless you intend to start processes from the API. SSE URLs must be `http` or `https`, must not carry userinfo, and must not target link-local or metadata hosts.
 
 ## What the policy engine covers
 
@@ -17,15 +17,16 @@ The dashboard and API share no session secret in this version. Anyone who can re
 - Production deploys and outbound email wait for a person. A timeout expires the hold and the tool does not run.
 - User input that matches a high-severity injection pattern is not sent to the model.
 - Tool results that match the same class of pattern are replaced with a quarantine message.
-- Audit entries are hash-chained. The chain is in process memory and is lost when the process exits.
+- Audit entries are hash-chained and stored in SQLite. The chain is restored on startup and checked before the process serves traffic.
+- Secret-shaped keys and token-shaped strings are redacted before they are hashed, stored, or shown on an approval. The tool itself still receives the original arguments.
 
 ## What it does not cover
 
-- It does not authenticate operators.
-- It does not redact secrets inside audit payloads yet. Do not point it at tools that return real credentials.
+- An empty `API_TOKEN` does not authenticate operators. Set one before the port is reachable from another machine.
+- Redaction is key- and pattern-based. It will miss a secret stored under a harmless field name.
 - The injection scanner is a pattern list. It will miss paraphrases and it will flag some harmless sentences.
 - The simulated MCP server returns placeholder secrets such as `[SIMULATED:API_KEY:NOT-A-REAL-CREDENTIAL]`. Those strings are not credentials. Do not replace them with real ones.
-- SSE registration can make the backend open an outbound HTTP connection. Do not point it at addresses you do not intend to reach.
+- SSE registration can make the backend open an outbound HTTP connection to a public or private host you name. Do not point it at addresses you do not intend to reach.
 
 ## Reporting
 
