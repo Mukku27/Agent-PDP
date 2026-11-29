@@ -4,10 +4,12 @@ from __future__ import annotations
 
 from app.approvals.service import ApprovalService
 from app.audit.chain import AuditChain
+from app.config import settings
 from app.mcp.manager import MCPConnectionManager
 from app.orchestrator import AgentOrchestrator
 from app.policy.evaluator import PolicyEvaluator
 from app.policy.gatekeeper import PolicyGatekeeper
+from app.policy.rules import PolicyEffect
 from app.realtime.bus import EventBus
 from app.realtime.ws import ConnectionManager
 from app.store.database import (
@@ -30,7 +32,7 @@ class AppState:
         self.mcp_server_store = MCPServerStore()
         self.conversation_store = ConversationStore()
         self.audit_chain = AuditChain()
-        self.evaluator = PolicyEvaluator()
+        self.evaluator = PolicyEvaluator(default_effect=_default_effect())
         self.approval_service = ApprovalService()
         self.gatekeeper: PolicyGatekeeper | None = None
         self.orchestrator: AgentOrchestrator | None = None
@@ -55,6 +57,12 @@ class AppState:
         if self.gatekeeper:
             await self.gatekeeper.reload_rules(rules)
         await self.broadcast("policies_reloaded", {"rule_count": len(rules)})
+
+
+def _default_effect() -> PolicyEffect:
+    if settings.policy_default_effect.strip().lower() == "allow":
+        return PolicyEffect.ALLOW
+    return PolicyEffect.BLOCK
 
 
 app_state = AppState()
