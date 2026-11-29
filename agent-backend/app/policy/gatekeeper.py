@@ -12,7 +12,6 @@ from app.policy.injection import scan_for_injection
 from app.policy.rules import PolicyDecision, PolicyEffect, ToolCallIntent
 from app.store.models import ApprovalStatus
 
-
 BroadcastFn = Callable[[str, dict[str, Any]], Coroutine[Any, Any, None]]
 
 

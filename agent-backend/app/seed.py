@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from app.store.database import MCPServerStore, PolicyStore, init_db
 
-
 DEFAULT_RULES = [
     {
         "name": "Block delete_records",

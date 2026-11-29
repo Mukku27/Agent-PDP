@@ -6,7 +6,6 @@ import asyncio
 from collections import defaultdict
 from typing import Any, Callable, Coroutine
 
-
 EventHandler = Callable[[str, dict[str, Any]], Coroutine[Any, Any, None]]
 
 
