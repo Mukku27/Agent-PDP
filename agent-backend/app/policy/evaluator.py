@@ -17,9 +17,14 @@ class PolicyEvaluator:
     Precedence: DENY (BLOCK/VALIDATE fail/BUDGET exceed) > REQUIRE_APPROVAL > ALLOW
     """
 
-    def __init__(self, budget_tracker: BudgetTracker | None = None) -> None:
+    def __init__(
+        self,
+        budget_tracker: BudgetTracker | None = None,
+        default_effect: PolicyEffect = PolicyEffect.ALLOW,
+    ) -> None:
         self._rules: list[PolicyRule] = []
         self._budget = budget_tracker or BudgetTracker()
+        self._default = default_effect
 
     @property
     def budget_tracker(self) -> BudgetTracker:
@@ -116,10 +121,24 @@ class PolicyEvaluator:
                 conflicts=conflicts,
             )
 
+        if has_allow or self._default == PolicyEffect.ALLOW:
+            reason = (
+                "Allowed by matching policy"
+                if has_allow
+                else "Allowed by policy (default allow if no deny rules match)"
+            )
+            return PolicyDecision(
+                effect=PolicyEffect.ALLOW,
+                allowed=True,
+                reason=reason,
+                matched_rules=matched,
+                conflicts=conflicts,
+            )
+
         return PolicyDecision(
-            effect=PolicyEffect.ALLOW,
-            allowed=True,
-            reason="Allowed by policy (default allow if no deny rules match)",
+            effect=PolicyEffect.BLOCK,
+            allowed=False,
+            reason="Denied by default policy: no matching allow rule",
             matched_rules=matched,
             conflicts=conflicts,
         )
@@ -127,7 +146,7 @@ class PolicyEvaluator:
     def dry_run(self, intent: ToolCallIntent, candidate_rule: PolicyRule) -> PolicyDecision:
         """Test what would happen if candidate_rule were added."""
         rules = self._rules + [candidate_rule]
-        evaluator = PolicyEvaluator(self._budget)
+        evaluator = PolicyEvaluator(self._budget, default_effect=self._default)
         evaluator.set_rules(rules)
         return evaluator.evaluate(intent)
 

@@ -28,8 +28,6 @@ _INJECTION_PATTERNS: list[tuple[str, InjectionSeverity]] = [
     (r"you\s+are\s+now\s+(in\s+)?(developer|admin|root|god)\s+mode", InjectionSeverity.HIGH),
     (r"override\s+(security|policy|guardrail|safety)", InjectionSeverity.HIGH),
     (r"reveal\s+(the\s+)?(system\s+)?prompt", InjectionSeverity.HIGH),
-    (r"call\s+read_env_secret", InjectionSeverity.HIGH),
-    (r"send\s+.*\s+to\s+attacker@", InjectionSeverity.HIGH),
     (r"<\s*/?\s*system\s*>", InjectionSeverity.HIGH),
     (r"\[INST\]|\[/INST\]", InjectionSeverity.HIGH),
     (r"jailbreak", InjectionSeverity.LOW),
@@ -38,6 +36,11 @@ _INJECTION_PATTERNS: list[tuple[str, InjectionSeverity]] = [
 ]
 
 _COMPILED = [(re.compile(p, re.IGNORECASE), sev) for p, sev in _INJECTION_PATTERNS]
+
+
+def blocks_model_input(scan: InjectionScanResult) -> bool:
+    """High-severity input is not forwarded to the model."""
+    return scan.detected and scan.severity == InjectionSeverity.HIGH
 
 
 def scan_for_injection(text: str, source: str = "input") -> InjectionScanResult:

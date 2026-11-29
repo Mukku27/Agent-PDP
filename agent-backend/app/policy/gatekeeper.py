@@ -75,7 +75,12 @@ class PolicyGatekeeper:
                 "decision": decision.model_dump(),
             })
 
-        if decision.effect == PolicyEffect.BLOCK or not decision.allowed:
+        # REQUIRE_APPROVAL is not executable yet, so `allowed` is false.
+        # That is a hold, not a deny. Only a block, or a deny with no
+        # approval hold, stops the call here.
+        if decision.effect == PolicyEffect.BLOCK or (
+            not decision.allowed and not decision.requires_approval
+        ):
             return self._synthetic_deny(namespaced_tool, decision)
 
         if decision.requires_approval:
