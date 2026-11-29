@@ -10,7 +10,6 @@ from pydantic import BaseModel, Field
 
 from app.policy.rules import PolicyEffect, PolicyRule, RuleMatch, ToolCallIntent
 from app.state import app_state
-from app.store.models import ApprovalStatus
 
 router = APIRouter()
 

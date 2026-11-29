@@ -9,7 +9,6 @@ from app.config import settings
 from app.store.database import ApprovalStore
 from app.store.models import ApprovalStatus
 
-
 ApprovalCallback = Callable[[str, ApprovalStatus, dict[str, Any]], Coroutine[Any, Any, None]]
 
 
