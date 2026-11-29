@@ -34,9 +34,19 @@ def _async_db_url(url: str) -> str:
 engine: AsyncEngine = create_async_engine(_async_db_url(settings.database_url), echo=False)
 
 
+def _ensure_audit_seq(sync_conn) -> None:
+    rows = sync_conn.exec_driver_sql("PRAGMA table_info(audit_logs)").fetchall()
+    names = {row[1] for row in rows}
+    if not names or "seq" in names:
+        return
+    sync_conn.exec_driver_sql("ALTER TABLE audit_logs ADD COLUMN seq INTEGER NOT NULL DEFAULT 0")
+    sync_conn.exec_driver_sql("UPDATE audit_logs SET seq = rowid WHERE seq = 0")
+
+
 async def init_db() -> None:
     async with engine.begin() as conn:
         await conn.run_sync(SQLModel.metadata.create_all)
+        await conn.run_sync(_ensure_audit_seq)
 
 
 @asynccontextmanager
@@ -165,6 +175,11 @@ class AuditStore:
             await session.commit()
             await session.refresh(record)
             return record
+
+    async def list_chain(self) -> list[AuditLogRecord]:
+        async with get_session() as session:
+            result = await session.exec(select(AuditLogRecord).order_by(AuditLogRecord.seq.asc()))
+            return list(result.all())
 
     async def list_entries(self, conversation_id: str | None = None, limit: int = 100) -> list[AuditLogRecord]:
         async with get_session() as session:

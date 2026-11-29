@@ -6,13 +6,15 @@ import json
 from typing import Any, Callable, Coroutine
 
 from app.approvals.service import ApprovalService
-from app.audit.chain import AuditChain
+from app.audit.chain import AuditChain, AuditEntry
 from app.policy.evaluator import PolicyEvaluator
 from app.policy.injection import scan_for_injection
 from app.policy.rules import PolicyDecision, PolicyEffect, ToolCallIntent
+from app.security.redact import redact
 from app.store.models import ApprovalStatus
 
 BroadcastFn = Callable[[str, dict[str, Any]], Coroutine[Any, Any, None]]
+PersistFn = Callable[[AuditEntry], Coroutine[Any, Any, None]]
 
 
 class PolicyGatekeeper:
@@ -25,12 +27,14 @@ class PolicyGatekeeper:
         audit_chain: AuditChain,
         mcp_call_fn: Callable[[str, dict], Coroutine[Any, Any, str]],
         broadcast: BroadcastFn | None = None,
+        persist_audit: PersistFn | None = None,
     ) -> None:
         self._evaluator = evaluator
         self._approvals = approval_service
         self._audit = audit_chain
         self._mcp_call = mcp_call_fn
         self._broadcast = broadcast
+        self._persist_audit = persist_audit
         self._recent_intents: list[ToolCallIntent] = []
 
     @property
@@ -87,7 +91,7 @@ class PolicyGatekeeper:
                 conversation_id=conversation_id,
                 tool_name=tool_name,
                 server_name=server_name,
-                arguments=arguments,
+                arguments=redact(arguments),
                 reason=decision.reason,
             )
             if status != ApprovalStatus.APPROVED:
@@ -153,7 +157,10 @@ class PolicyGatekeeper:
         }, indent=2)
 
     async def _log_audit(self, event_type: str, conversation_id: str, payload: dict) -> None:
+        payload = redact(payload)
         entry = self._audit.append(event_type, conversation_id, payload)
+        if self._persist_audit is not None:
+            await self._persist_audit(entry)
         if self._broadcast:
             await self._broadcast("audit_entry", {
                 "entry": {

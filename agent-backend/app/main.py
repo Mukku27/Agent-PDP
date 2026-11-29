@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import os
 import sys
 from contextlib import asynccontextmanager
@@ -11,9 +12,12 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.routes import router
 from app.config import settings
+from app.security.auth import install_auth
 from app.seed import seed_database
 from app.state import app_state
 from app.store.database import init_db
+
+logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
@@ -29,6 +33,9 @@ async def lifespan(app: FastAPI):
     custom_mcp_args = [custom_mcp_path]
 
     await seed_database(python_cmd, custom_mcp_args)
+    intact, message = await app_state.restore_audit_chain()
+    if not intact:
+        logger.error("Audit chain failed integrity check: %s", message)
     await app_state.reload_policies()
     app_state.init_gatekeeper()
 
@@ -53,7 +60,7 @@ async def lifespan(app: FastAPI):
             elif server.transport == "sse" and server.url:
                 await app_state.mcp_manager.connect_sse(server.name, server.url)
         except Exception as e:
-            print(f"Warning: failed to connect MCP server '{server.name}': {e}")
+            logger.warning("Failed to connect MCP server '%s': %s", server.name, e)
 
     # Optional second remote MCP server (e.g. Exa, Context7) via SSE URL
     remote_url = os.environ.get("REMOTE_MCP_SSE_URL")
@@ -61,9 +68,9 @@ async def lifespan(app: FastAPI):
     if remote_url and remote_name not in app_state.mcp_manager._servers:
         try:
             await app_state.mcp_manager.connect_sse(remote_name, remote_url)
-            print(f"Connected remote MCP server '{remote_name}' at {remote_url}")
+            logger.info("Connected remote MCP server '%s' at %s", remote_name, remote_url)
         except Exception as e:
-            print(f"Warning: failed to connect remote MCP '{remote_name}': {e}")
+            logger.warning("Failed to connect remote MCP '%s': %s", remote_name, e)
 
     yield
 
@@ -77,6 +84,8 @@ app = FastAPI(
     version="0.1.0",
     lifespan=lifespan,
 )
+
+install_auth(app)
 
 origins = [o.strip() for o in settings.cors_origins.split(",") if o.strip()]
 app.add_middleware(

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from app.approvals.service import ApprovalService
-from app.audit.chain import AuditChain
+from app.audit.chain import AuditChain, AuditEntry
 from app.config import settings
 from app.mcp.manager import MCPConnectionManager
 from app.orchestrator import AgentOrchestrator
@@ -19,6 +19,7 @@ from app.store.database import (
     MCPServerStore,
     PolicyStore,
 )
+from app.store.models import AuditLogRecord
 
 
 class AppState:
@@ -48,6 +49,7 @@ class AppState:
             audit_chain=self.audit_chain,
             mcp_call_fn=self.mcp_manager.call_tool,
             broadcast=self.broadcast,
+            persist_audit=self.persist_audit,
         )
         self.orchestrator = AgentOrchestrator(self.mcp_manager, self.gatekeeper)
 
@@ -57,6 +59,38 @@ class AppState:
         if self.gatekeeper:
             await self.gatekeeper.reload_rules(rules)
         await self.broadcast("policies_reloaded", {"rule_count": len(rules)})
+
+    async def persist_audit(self, entry: AuditEntry) -> None:
+        await self.audit_store.persist_entry(
+            {
+                "id": entry.id,
+                "seq": entry.seq,
+                "timestamp": entry.timestamp,
+                "event_type": entry.event_type,
+                "conversation_id": entry.conversation_id,
+                "payload": entry.payload,
+                "prev_hash": entry.prev_hash,
+                "entry_hash": entry.entry_hash,
+            }
+        )
+
+    async def restore_audit_chain(self) -> tuple[bool, str]:
+        records = await self.audit_store.list_chain()
+        self.audit_chain.load([_entry_from_record(record) for record in records])
+        return self.audit_chain.verify_integrity()
+
+
+def _entry_from_record(record: AuditLogRecord) -> AuditEntry:
+    return AuditEntry(
+        id=record.id,
+        seq=record.seq,
+        timestamp=str(record.timestamp),
+        event_type=record.event_type,
+        conversation_id=record.conversation_id,
+        payload=record.payload or {},
+        prev_hash=record.prev_hash,
+        entry_hash=record.entry_hash,
+    )
 
 
 def _default_effect() -> PolicyEffect:

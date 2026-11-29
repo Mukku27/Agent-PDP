@@ -27,6 +27,7 @@ class AuditEntry:
     payload: dict[str, Any]
     prev_hash: str
     entry_hash: str
+    seq: int = 0
 
 
 class AuditChain:
@@ -64,8 +65,14 @@ class AuditChain:
             entry_hash=entry_hash,
         )
         self._entries.append(entry)
+        entry.seq = len(self._entries)
         self._last_hash = entry_hash
         return entry
+
+    def load(self, entries: list[AuditEntry]) -> None:
+        ordered = sorted(entries, key=lambda entry: entry.seq)
+        self._entries = ordered
+        self._last_hash = ordered[-1].entry_hash if ordered else self.GENESIS_HASH
 
     def verify_integrity(self) -> tuple[bool, str]:
         prev = self.GENESIS_HASH
@@ -102,6 +109,7 @@ class AuditChain:
                 "payload": e.payload,
                 "prev_hash": e.prev_hash,
                 "entry_hash": e.entry_hash,
+                "seq": e.seq,
             }
             for e in entries[-limit:]
         ]
