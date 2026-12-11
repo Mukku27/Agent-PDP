@@ -56,7 +56,9 @@ class AuditLogRecord(SQLModel, table=True):
     __tablename__ = "audit_logs"
 
     id: str = Field(default_factory=lambda: str(uuid4()), primary_key=True)
-    timestamp: datetime = Field(default_factory=_utcnow)
+    seq: int = Field(default=0, index=True)
+    # Stored as text so the hash input round-trips exactly.
+    timestamp: str
     event_type: str
     conversation_id: str
     payload: dict[str, Any] = Field(default_factory=dict, sa_column=Column(JSON))

@@ -1,5 +1,7 @@
 # fly.toml — deploy backend with: fly launch && fly deploy
-app = "armoriq-mini-backend"
+# Set the control-plane token out of band: fly secrets set API_TOKEN=...
+# Do not put API_TOKEN in this file.
+app = "armoriq-mini-backend
 primary_region = "iad"
 
 [build]

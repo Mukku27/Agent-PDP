@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Security
+
+- `API_TOKEN` protects `/api` (except `/api/health`) and the websocket. An empty token remains the local default.
+- Registering a stdio MCP server is rejected unless `ALLOW_STDIO_REGISTRATION=true`. SSE URLs must be `http` or `https` and cannot target link-local or metadata hosts.
+- Audit payloads are redacted before they are hashed. The chain is stored in SQLite and restored on startup.
+
 ### Changed
 
 - The MCP client and the simulated server run on MCP Python SDK 2.x. Sessions are owned by a single task, and stdio tool processes no longer inherit the parent environment.

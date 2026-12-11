@@ -47,7 +47,7 @@ A server that fails three calls in a row is marked unhealthy and stops receiving
 
 ## Audit log
 
-Every decision, execution, tool error, and quarantined result is appended to an in-memory hash chain. Each entry stores the previous hash and the SHA-256 of its canonical JSON. `GET /api/audit` recomputes the chain and reports whether it still matches. The chain does not survive a process restart in this version.
+Every decision, execution, tool error, and quarantined result is appended to a hash chain and written to SQLite. Each entry stores the previous hash and the SHA-256 of its canonical JSON. Secret-shaped fields are redacted before that hash is computed. `GET /api/audit` recomputes the chain and reports whether it still matches. Startup reloads the chain and logs an error if it does not.
 
 ## Operator console
 
