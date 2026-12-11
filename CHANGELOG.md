@@ -10,6 +10,7 @@
 
 ### Changed
 
+- The operator console is split into section panels, reports when the API is unreachable, and shows when a chat is held for approval. `NEXT_PUBLIC_API_TOKEN` is sent with API and websocket requests. The example websocket URL is `/api/ws`.
 - The MCP client and the simulated server run on MCP Python SDK 2.x. Sessions are owned by a single task, and stdio tool processes no longer inherit the parent environment.
 - Approval decisions wait for a person. A deny or an expiry does not call the tool.
 - Unmatched tool calls are denied unless `POLICY_DEFAULT_EFFECT=allow`.
