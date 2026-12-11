@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-echo "=== ArmorIQ-mini Setup ==="
+echo "=== Agent PDP setup ==="
 
 if [ ! -f .env ]; then
   cp .env.example .env

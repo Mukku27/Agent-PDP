@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "ArmorIQ-mini | Guarded Agent Dashboard",
-  description: "Policy guardrails dashboard for MCP-powered AI agents",
+  title: "Agent PDP | Guarded agent console",
+  description: "Policy decision point for MCP tool calls",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

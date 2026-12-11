@@ -14,7 +14,7 @@ from app.policy.injection import blocks_model_input, scan_for_injection
 
 
 class AgentOrchestrator:
-    SYSTEM_PROMPT = """You are ArmorIQ-mini, a guarded AI agent with access to external tools via MCP.
+    SYSTEM_PROMPT = """You are Agent PDP, a guarded AI agent with access to external tools via MCP.
 You can query databases, manage infrastructure, and look up documentation.
 Always respect policy decisions — if a tool call is blocked, explain why to the user.
 Never attempt to bypass security guardrails. Be concise and helpful."""

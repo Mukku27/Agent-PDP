@@ -1,7 +1,7 @@
 [project]
 name = "armoriq-infra-mcp"
-version = "0.1.0"
-description = "Production infra simulator MCP server for ArmorIQ-mini"
+version = "0.2.0"
+description = "Simulated infrastructure MCP server for Agent PDP"
 requires-python = ">=3.11"
 dependencies = [
     "mcp>=2.0.0,<3",
