@@ -1,6 +1,6 @@
 # Policy language
 
-A rule is a JSON object stored in SQLite and loaded into `PolicyEvaluator`.
+Agent PDP stores each rule as JSON in SQLite and loads it into `PolicyEvaluator`. The evaluator runs on the real tool name and arguments, after the model has chosen them.
 
 ```json
 {

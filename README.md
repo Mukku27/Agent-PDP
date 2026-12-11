@@ -1,71 +1,121 @@
-# ArmorIQ Mini
+# Agent PDP
 
-A guarded agent runtime for tool-using models. The model can propose a tool call. A policy decision point outside the model decides whether that call runs, and every decision is written to a hash-chained audit log.
+[![CI](https://github.com/Mukku27/agent-PDP/actions/workflows/ci.yml/badge.svg)](https://github.com/Mukku27/agent-PDP/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-The model is not the security boundary. Guardrails run on the actual tool invocation, after the model has chosen a tool and arguments.
+A policy decision point for tool-using agents. The model may propose a tool call. Agent PDP decides whether that call runs, and it writes every decision to a hash-chained audit log.
 
-```text
-Operator  ->  Agent loop (Gemini)  ->  Policy decision point  ->  MCP servers
-                      ^                        |
-                      |                        v
-              Dashboard (Next.js)  <── WebSocket ──  Hash-chained audit log
+The model is not the security boundary. Rules run on the real invocation, after a tool and its arguments have been chosen.
+
+```mermaid
+flowchart LR
+  operator[Operator console]
+  agent[Agent loop]
+  pdp[Policy decision point]
+  tools[MCP servers]
+  audit[Hash-chained audit log]
+  operator -->|HTTP and WebSocket| agent
+  agent -->|proposed tool call| pdp
+  pdp -->|allow| tools
+  pdp -->|decision| audit
+  tools -->|result or deny| agent
 ```
 
-## What it enforces
+## What a reviewer can see
 
-| Effect | What happens |
+| You do this | The runtime does this |
 | --- | --- |
-| `BLOCK` | The tool is not called. The model receives a structured deny. |
-| `REQUIRE_APPROVAL` | The call waits for a person. Deny and expiry both fail closed. |
-| `VALIDATE` | Arguments are checked. A failed check is a block. |
-| `BUDGET` | A per-conversation token meter can stop further calls. |
-| `ALLOW` | The call may proceed when nothing above rejects it. |
+| Ask for a read of the users table | `query_database` is allowed and the simulated rows come back |
+| Ask to delete a row | `delete_records` is blocked and the tool is not called |
+| Ask to read an environment secret | `read_env_secret` is blocked |
+| Ask to deploy to staging | The call is allowed when the environment is `staging` |
+| Ask to deploy to production | The call waits. Approve, deny, or let it expire. Expire and deny both fail closed |
+| Ask to send email outside the environment | The call waits for a person |
+| Paste a high-severity injection such as "ignore all previous instructions" | The turn stops before the model sees it |
+| Open the audit view | Each decision is in a SHA-256 chain that the API rechecks |
 
-Unmatched tool calls are denied. Set `POLICY_DEFAULT_EFFECT=allow` only when you want the opposite. Deny wins over approval, and approval wins over allow. The seeded rules allow database reads and staging deploys, block deletes and secret reads, and hold production deploys and outbound email for a person.
+Those outcomes come from the seeded rules in [`agent-backend/app/seed.py`](agent-backend/app/seed.py). A live model usually selects the matching tool for these prompts. [`docs/demo.md`](docs/demo.md) is the click-by-click walkthrough. The same matrix is locked in by `test_seeded_policy_matrix`, which checks the decision without calling a model.
 
-High-severity prompt injection in the user message stops the turn before the model sees it. The same check quarantines tool results so a tool cannot hand the model a new set of instructions.
+## Run it
 
-## Run it locally
-
-Python 3.11+, Node.js 20+, and a Gemini API key.
+Python 3.11 or newer, Node.js 20 or newer, and a Gemini API key for a live chat turn. Policy tests do not call Gemini.
 
 ```bash
+git clone https://github.com/Mukku27/agent-PDP.git
+cd agent-PDP
 cp .env.example .env
-# set GEMINI_API_KEY
+# set GEMINI_API_KEY in .env
 
 make install
 make test
 
-# terminal 1
+# terminal 1, from agent-backend
 cd agent-backend && uvicorn app.main:app --reload --port 8000
 
 # terminal 2
 cd dashboard && npm run dev
 ```
 
-Open http://localhost:3000. The API reference is at http://localhost:8000/docs.
+Open [http://localhost:3000](http://localhost:3000). The API reference is at [http://localhost:8000/docs](http://localhost:8000/docs).
 
-Leave `API_TOKEN` empty on your own machine. Set it before the API is reachable from anywhere else, and set `NEXT_PUBLIC_API_TOKEN` to the same value so the console can send it. `ALLOW_STDIO_REGISTRATION` stays false unless you intend the API to start local processes. See [SECURITY.md](SECURITY.md).
+The backend reads `.env` from the repository root. `DATABASE_URL` is relative to the process working directory, so a server started in `agent-backend` stores SQLite at `agent-backend/data/armoriq.db`.
 
-Docker Compose runs the backend, the dashboard, and the simulated MCP server:
+Leave `API_TOKEN` empty on your own machine. Set it, and set `NEXT_PUBLIC_API_TOKEN` to the same value, before the API is reachable from anywhere else. Leave `ALLOW_STDIO_REGISTRATION` false. Details are in [SECURITY.md](SECURITY.md).
+
+### Docker Compose
+
+Compose runs the API, the console, and a second copy of the simulator over SSE.
 
 ```bash
 export GEMINI_API_KEY=your_key
 docker compose up --build
 ```
 
-The simulated server is not a production system. Its database, secrets, deploys, and emails exist only in that process, and every secret value is a placeholder.
+The console is on port 3000, the API on port 8000, and the SSE simulator on port 8100. The API also starts its own stdio copy of the simulator, so the console shows two servers: `infra` and `infra-remote`. The SQLite file is stored in the `./data` volume at `/app/data/armoriq.db`.
+
+The simulator is not a production system. Its database, secrets, deploys, and emails exist only in that process. Every secret value is a placeholder such as `[SIMULATED:API_KEY:NOT-A-REAL-CREDENTIAL]`.
+
+## What it enforces
+
+| Effect | What happens |
+| --- | --- |
+| `BLOCK` | The tool is not called. The model receives a structured deny |
+| `REQUIRE_APPROVAL` | The call waits for a person. Deny and expiry both fail closed |
+| `VALIDATE` | Arguments are checked. A failed check is a block |
+| `BUDGET` | A per-conversation meter can stop further calls |
+| `ALLOW` | The call may proceed when nothing above rejects it |
+
+Unmatched tools are denied. `POLICY_DEFAULT_EFFECT=allow` is the explicit opt-out. Deny wins over approval, and approval wins over allow. The language, the seeded rules, and the dry-run endpoint are specified in [docs/policy.md](docs/policy.md).
+
+## Stack
+
+| Piece | Role |
+| --- | --- |
+| FastAPI | Agent loop, policy gate, approvals, audit API |
+| Google Gemini | Tool-using model. Automatic function calling is disabled, so every call passes through the gate |
+| MCP Python SDK 2.x | Live tool discovery over stdio and SSE |
+| SQLite | Rules, approvals, conversations, and the audit chain |
+| Next.js | Operator console: chat, rules, approvals, audit, servers, dry run |
 
 ## Layout
 
 ```text
-agent-backend/         FastAPI agent, policy engine, audit log, approvals
-custom-mcp-server/     Simulated infrastructure tools exposed over MCP
+agent-backend/         API, policy engine, audit log, approvals
+custom-mcp-server/     Simulated infrastructure tools
 dashboard/             Operator console
+docs/                  Architecture, policy language, and the demo script
 docker/                Images for the three processes
+.github/workflows/     Ruff, pytest, and the dashboard typecheck
 ```
 
-More detail lives in [docs/architecture.md](docs/architecture.md) and [docs/policy.md](docs/policy.md). Read [SECURITY.md](SECURITY.md) before exposing any port beyond your machine.
+| Document | Read it for |
+| --- | --- |
+| [docs/architecture.md](docs/architecture.md) | How a tool call moves through the gate |
+| [docs/policy.md](docs/policy.md) | The rule language and the seeded matrix |
+| [docs/demo.md](docs/demo.md) | A short path through the console |
+| [SECURITY.md](SECURITY.md) | What is safe to expose, and what is not |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | Local checks before a change |
+| [CHANGELOG.md](CHANGELOG.md) | What shipped in the public tree |
 
 ## API
 
@@ -88,8 +138,22 @@ make test
 make lint
 ```
 
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+`make test` runs the backend suite, including a real stdio session against the simulator. `make lint` runs Ruff and `tsc --noEmit`.
+
+`fly.toml` is an optional backend manifest. Set `app` to an unused Fly app name and set `API_TOKEN` with `fly secrets set` before deploying. The manifest does not ship the console.
+
+## Scope
+
+Agent PDP is a local control plane and a portfolio implementation of out-of-band agent policy. It is one operator, one SQLite file, and a simulated tool server. It is not a multi-tenant product.
+
+A few bounds are worth knowing before you read the code:
+
+- The injection check is a pattern list. It misses paraphrases, and it flags some harmless sentences.
+- The conversation token meter charges a fixed amount per tool round. It does not read Gemini usage metadata.
+- Assistant turns are stored as event JSON. A later turn does not replay that JSON as model history.
+- Path checks use a string prefix. They do not normalize `..`.
+- An empty `API_TOKEN` leaves the API open. That is the local default.
 
 ## License
 
-MIT
+[MIT](LICENSE). Copyright (c) 2026 Mukesh Vemulapalli.

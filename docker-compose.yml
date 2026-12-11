@@ -7,7 +7,7 @@ services:
       - "8000:8000"
     environment:
       - GEMINI_API_KEY=${GEMINI_API_KEY}
-      - DATABASE_URL=sqlite:///./data/armoriq.db
+      - DATABASE_URL=sqlite:////app/data/armoriq.db
       - CUSTOM_MCP_SERVER_PATH=/app/custom-mcp-server/server.py
       - CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
       - REMOTE_MCP_SSE_URL=http://custom-mcp-sse:8100/sse

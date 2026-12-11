@@ -1,14 +1,15 @@
-# fly.toml — deploy backend with: fly launch && fly deploy
+# Optional backend deploy: fly launch && fly deploy
+# Change `app` to a name that is free on your Fly account before fly launch.
 # Set the control-plane token out of band: fly secrets set API_TOKEN=...
 # Do not put API_TOKEN in this file.
-app = "armoriq-mini-backend
+app = "armoriq-mini-backend"
 primary_region = "iad"
 
 [build]
   dockerfile = "docker/Dockerfile.backend"
 
 [env]
-  DATABASE_URL = "sqlite:///./data/armoriq.db"
+  DATABASE_URL = "sqlite:////app/data/armoriq.db"
   CUSTOM_MCP_SERVER_PATH = "/app/custom-mcp-server/server.py"
 
 [http_service]

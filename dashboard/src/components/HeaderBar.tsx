@@ -14,7 +14,7 @@ export function HeaderBar({
       <div className="max-w-7xl mx-auto px-6 py-4 flex items-center justify-between gap-4">
         <div>
           <h1 className="text-xl font-bold tracking-tight">
-            <span className="text-cyan-400">Armor</span>IQ Mini
+            <span className="text-cyan-400">Agent</span> PDP
           </h1>
           <p className="text-xs text-slate-500">Policy decision point for MCP tool calls</p>
         </div>

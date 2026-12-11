@@ -79,9 +79,9 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="ArmorIQ-mini",
-    description="Guarded AI Agent with MCP Support and Policy Engine",
-    version="0.1.0",
+    title="Agent PDP",
+    description="Guarded AI agent with MCP support and a policy decision point",
+    version="0.2.0",
     lifespan=lifespan,
 )
 
@@ -102,7 +102,7 @@ app.include_router(router, prefix="/api")
 @app.get("/")
 async def root():
     return {
-        "name": "ArmorIQ-mini",
+        "name": "Agent PDP",
         "docs": "/docs",
         "health": "/api/health",
     }
