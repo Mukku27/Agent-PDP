@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any, AsyncGenerator
 
 from google import genai
@@ -11,6 +12,72 @@ from app.config import settings
 from app.mcp.manager import DiscoveredTool, MCPConnectionManager
 from app.policy.gatekeeper import PolicyGatekeeper
 from app.policy.injection import blocks_model_input, scan_for_injection
+
+
+def history_text(content: Any) -> str:
+    """Text to replay for one stored turn.
+
+    Older assistant rows were a JSON list of events. Pull the text events out
+    of that list so the model still sees what it said.
+    """
+    if not isinstance(content, str):
+        return ""
+    stripped = content.strip()
+    if stripped.startswith("["):
+        try:
+            parsed = json.loads(content)
+        except json.JSONDecodeError:
+            return content
+        if isinstance(parsed, list):
+            parts = [
+                str(item["content"])
+                for item in parsed
+                if isinstance(item, dict) and item.get("type") == "text" and item.get("content")
+            ]
+            return "\n".join(parts)
+    return content
+
+
+def contents_from_history(history: list[dict[str, Any]] | None) -> list[types.Content]:
+    contents: list[types.Content] = []
+    for msg in history or []:
+        text = history_text(msg.get("content", ""))
+        if not text:
+            continue
+        role = "user" if msg.get("role") == "user" else "model"
+        contents.append(types.Content(role=role, parts=[types.Part.from_text(text=text)]))
+    return contents
+
+
+def turn_token_count(response: Any) -> int:
+    """Tokens to meter for one model response.
+
+    Prefers Gemini usage metadata. Falls back to 100 only when that metadata
+    is missing, which is what the agent loop used to hardcode.
+    """
+    usage = getattr(response, "usage_metadata", None)
+    if usage is None:
+        return 100
+    total = getattr(usage, "total_token_count", None)
+    if total is None:
+        prompt = getattr(usage, "prompt_token_count", None) or 0
+        candidates = getattr(usage, "candidates_token_count", None) or 0
+        total = prompt + candidates
+    try:
+        return int(total)
+    except (TypeError, ValueError):
+        return 100
+
+
+def assistant_text(events: list[dict[str, Any]]) -> str:
+    """Plain assistant text stored for the next turn."""
+    parts = [str(event["content"]) for event in events if event.get("type") == "text" and event.get("content")]
+    if parts:
+        return "\n".join(parts)
+    tools = [str(event["tool"]) for event in events if event.get("type") == "tool_call" and event.get("tool")]
+    if tools:
+        return "Tool calls: " + ", ".join(tools)
+    return "(no text response)"
 
 
 class AgentOrchestrator:
@@ -92,19 +159,7 @@ Never attempt to bypass security guardrails. Be concise and helpful."""
         chat_config = self._build_chat_config(gemini_tool)
         yield {"type": "status", "content": f"Agent started with {len(tools)} tools from {len({t.server_name for t in tools})} server(s)"}
 
-        chat_history: list[types.Content] = []
-        if history:
-            for msg in history[:-1] if history else []:
-                role = "user" if msg.get("role") == "user" else "model"
-                content = msg.get("content", "")
-                if isinstance(content, str) and content.startswith("["):
-                    continue
-                chat_history.append(
-                    types.Content(
-                        role=role,
-                        parts=[types.Part.from_text(text=content)],
-                    )
-                )
+        chat_history = contents_from_history(history)
 
         chat = self._client.aio.chats.create(
             model=settings.gemini_model,
@@ -130,7 +185,8 @@ Never attempt to bypass security guardrails. Be concise and helpful."""
             function_calls = list(response.function_calls or [])
             text_parts = []
 
-            for part in response.candidates[0].content.parts:
+            parts = response.candidates[0].content.parts or []
+            for part in parts:
                 if part.text:
                     text_parts.append(part.text)
 
@@ -140,8 +196,9 @@ Never attempt to bypass security guardrails. Be concise and helpful."""
             if not function_calls:
                 break
 
+            turn_tokens = turn_token_count(response)
             function_response_parts: list[types.Part] = []
-            for fc in function_calls:
+            for index, fc in enumerate(function_calls):
                 namespaced = self._to_namespaced(fc.name)
                 args = dict(fc.args) if fc.args else {}
 
@@ -151,7 +208,7 @@ Never attempt to bypass security guardrails. Be concise and helpful."""
                     conversation_id=conversation_id,
                     namespaced_tool=namespaced,
                     arguments=args,
-                    tokens_used=100,
+                    tokens_used=turn_tokens if index == 0 else 0,
                 )
 
                 yield {"type": "tool_result", "tool": namespaced, "result": result[:2000]}

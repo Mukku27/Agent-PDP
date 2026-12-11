@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed
+
+- `fly.toml` parses again. The simulated MCP server passes SSE host and port through the MCP SDK 2.x run API.
+- Path prefix checks normalize `..` and require a directory boundary. Rule writes reject an unknown effect, a broken regular expression, a non-positive budget, and incomplete VALIDATE parameters.
+- MCP disconnect and reconnect take the connection lock. SSE registration rejects IPv4-mapped metadata addresses.
+- Prior assistant text is sent back to the model, including older rows stored as event JSON. Tool-call budgets use Gemini usage metadata for the turn and charge that total once.
+- The dry-run form edits the tool pattern. Rules can be deleted and can set priority and argument match fields. MCP servers can be reconnected from the console.
+
 ### Security
 
 - `API_TOKEN` protects `/api` (except `/api/health`) and the websocket. An empty token remains the local default.

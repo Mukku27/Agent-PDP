@@ -157,9 +157,64 @@ def test_validator_rejects_bad_path_and_value():
     from app.policy.validators import validate_allowed_values, validate_path_prefix, validate_regex
 
     assert validate_path_prefix({"path": "../etc/passwd"}, "path", "/workspace/")
+    assert validate_path_prefix({"path": "/workspace/../etc/passwd"}, "path", "/workspace/")
+    assert validate_path_prefix({"path": "/workspace2/notes.txt"}, "path", "/workspace/")
     assert validate_path_prefix({"path": "/workspace/notes.txt"}, "path", "/workspace/") is None
+    assert validate_path_prefix({"path": "/workspace/sub/notes.txt"}, "path", "/workspace/") is None
+    assert validate_path_prefix({"path": "/workspace/notes.txt"}, "path", "/workspace") is None
     assert validate_regex({"name": "bad name"}, "name", r"^[a-z]+$")
     assert validate_allowed_values({"environment": "lab"}, "environment", ["staging", "production"])
+
+
+def test_incomplete_validate_rule_fails_closed():
+    evaluator = PolicyEvaluator()
+    evaluator.set_rules(
+        [
+            PolicyRule(
+                id="bad-validate",
+                name="Bad validate",
+                priority=1,
+                effect=PolicyEffect.VALIDATE,
+                match=RuleMatch(tool_pattern="deploy_service"),
+                params={},
+            )
+        ]
+    )
+    decision = evaluator.evaluate(
+        ToolCallIntent(
+            conversation_id="c1",
+            tool_name="deploy_service",
+            server_name="infra",
+            arguments={"environment": "staging"},
+        )
+    )
+    assert decision.effect == PolicyEffect.BLOCK
+    assert decision.allowed is False
+
+
+def test_invalid_validate_regex_fails_closed():
+    evaluator = PolicyEvaluator()
+    evaluator.set_rules(
+        [
+            PolicyRule(
+                id="bad-regex",
+                name="Bad regex",
+                priority=1,
+                effect=PolicyEffect.VALIDATE,
+                match=RuleMatch(tool_pattern="deploy_service"),
+                params={"type": "regex", "arg_path": "environment", "pattern": "["},
+            )
+        ]
+    )
+    decision = evaluator.evaluate(
+        ToolCallIntent(
+            conversation_id="c1",
+            tool_name="deploy_service",
+            server_name="infra",
+            arguments={"environment": "staging"},
+        )
+    )
+    assert decision.effect == PolicyEffect.BLOCK
 
 
 def test_audit_chain_detects_tampering():

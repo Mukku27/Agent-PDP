@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from typing import Any
 
 from fastapi import (
@@ -13,10 +14,11 @@ from fastapi import (
     WebSocketException,
     status,
 )
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from app.config import settings
 from app.mcp.registration import RegistrationError, check_registration
+from app.orchestrator import assistant_text
 from app.policy.rules import PolicyEffect, PolicyRule, RuleMatch, ToolCallIntent
 from app.security.auth import token_matches
 from app.state import app_state
@@ -24,14 +26,66 @@ from app.state import app_state
 router = APIRouter()
 
 
+_VALIDATE_TYPES = {"path_prefix", "regex", "allowed_values"}
+
+
+def _check_match(match: dict[str, Any]) -> None:
+    try:
+        parsed = RuleMatch.model_validate(match)
+    except ValidationError as exc:
+        raise ValueError("match is not a valid rule match") from exc
+    if parsed.arg_pattern:
+        try:
+            re.compile(parsed.arg_pattern)
+        except re.error as exc:
+            raise ValueError("match.arg_pattern is not a valid regular expression") from exc
+
+
+def _check_token_limit(limit: Any) -> None:
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
+        raise ValueError("BUDGET params.token_limit must be a positive integer")
+
+
+def _check_validate_params(params: dict[str, Any]) -> None:
+    vtype = params.get("type")
+    if vtype not in _VALIDATE_TYPES:
+        raise ValueError("VALIDATE params.type must be path_prefix, regex, or allowed_values")
+    arg_path = params.get("arg_path")
+    if not isinstance(arg_path, str) or not arg_path:
+        raise ValueError("VALIDATE params.arg_path is required")
+    if vtype == "path_prefix" and not isinstance(params.get("prefix"), str):
+        raise ValueError("VALIDATE path_prefix requires params.prefix")
+    if vtype == "regex":
+        pattern = params.get("pattern")
+        if not isinstance(pattern, str):
+            raise ValueError("VALIDATE regex requires params.pattern")
+        try:
+            re.compile(pattern)
+        except re.error as exc:
+            raise ValueError("params.pattern is not a valid regular expression") from exc
+    if vtype == "allowed_values":
+        allowed = params.get("allowed")
+        if not isinstance(allowed, list) or not allowed or not all(isinstance(item, str) for item in allowed):
+            raise ValueError("VALIDATE allowed_values requires params.allowed")
+
+
 class CreateRuleRequest(BaseModel):
     name: str
     description: str = ""
     priority: int = 100
     enabled: bool = True
-    effect: str
+    effect: PolicyEffect
     match: dict[str, Any] = Field(default_factory=dict)
     params: dict[str, Any] = Field(default_factory=dict)
+
+    @model_validator(mode="after")
+    def check_rule(self) -> "CreateRuleRequest":
+        _check_match(self.match)
+        if "token_limit" in self.params:
+            _check_token_limit(self.params["token_limit"])
+        if self.effect == PolicyEffect.VALIDATE:
+            _check_validate_params(self.params)
+        return self
 
 
 class UpdateRuleRequest(BaseModel):
@@ -39,9 +93,21 @@ class UpdateRuleRequest(BaseModel):
     description: str | None = None
     priority: int | None = None
     enabled: bool | None = None
-    effect: str | None = None
+    effect: PolicyEffect | None = None
     match: dict[str, Any] | None = None
     params: dict[str, Any] | None = None
+
+    @model_validator(mode="after")
+    def check_rule(self) -> "UpdateRuleRequest":
+        if self.match is not None:
+            _check_match(self.match)
+        if self.params is not None and "token_limit" in self.params:
+            _check_token_limit(self.params["token_limit"])
+        if self.effect == PolicyEffect.VALIDATE or (self.params is not None and "type" in self.params):
+            if not self.params:
+                raise ValueError("VALIDATE rules require params")
+            _check_validate_params(self.params)
+        return self
 
 
 class ChatRequest(BaseModel):
@@ -90,14 +156,14 @@ async def list_rules():
 
 @router.post("/rules")
 async def create_rule(req: CreateRuleRequest):
-    record = await app_state.policy_store.create_rule(req.model_dump())
+    record = await app_state.policy_store.create_rule(req.model_dump(mode="json"))
     await app_state.reload_policies()
     return record.model_dump(mode="json")
 
 
 @router.patch("/rules/{rule_id}")
 async def update_rule(rule_id: str, req: UpdateRuleRequest):
-    data = {k: v for k, v in req.model_dump().items() if v is not None}
+    data = {k: v for k, v in req.model_dump(mode="json").items() if v is not None}
     record = await app_state.policy_store.update_rule(rule_id, data)
     if not record:
         raise HTTPException(404, "Rule not found")
@@ -257,16 +323,19 @@ async def chat(req: ChatRequest):
     else:
         conv = await app_state.conversation_store.create()
 
+    # History is everything stored before this user message. The new message is
+    # sent on its own, so it is not also copied into the model history.
+    prior_messages = list(conv.messages or [])
     await app_state.conversation_store.append_message(conv.id, {"role": "user", "content": req.message})
 
     events = []
-    async for event in app_state.orchestrator.run(conv.id, req.message, history=conv.messages):
+    async for event in app_state.orchestrator.run(conv.id, req.message, history=prior_messages):
         events.append(event)
         await app_state.broadcast("chat_event", {"conversation_id": conv.id, **event})
 
     await app_state.conversation_store.append_message(conv.id, {
         "role": "assistant",
-        "content": json.dumps(events),
+        "content": assistant_text(events),
     })
 
     return {"conversation_id": conv.id, "events": events}

@@ -6,7 +6,7 @@ import { AuditPanel } from "@/components/AuditPanel";
 import { ChatPanel } from "@/components/ChatPanel";
 import { DryRunPanel } from "@/components/DryRunPanel";
 import { HeaderBar } from "@/components/HeaderBar";
-import { RulesPanel } from "@/components/RulesPanel";
+import { RuleDraft, RulesPanel } from "@/components/RulesPanel";
 import { ConnectedServer, ServersPanel } from "@/components/ServersPanel";
 import { StatusBanner } from "@/components/StatusBanner";
 import { ConsoleTab, TabNav } from "@/components/TabNav";
@@ -105,19 +105,33 @@ export default function Dashboard() {
     await refresh();
   };
 
-  const createRule = async (draft: { name: string; tool_pattern: string; effect: string; reason: string }) => {
+  const createRule = async (draft: RuleDraft) => {
+    const match: Record<string, string> = {};
+    if (draft.tool_pattern) match.tool_pattern = draft.tool_pattern;
+    if (draft.arg_path) match.arg_path = draft.arg_path;
+    if (draft.arg_pattern) match.arg_pattern = draft.arg_pattern;
     await api("/rules", {
       method: "POST",
       body: JSON.stringify({
         name: draft.name,
         description: draft.reason,
-        priority: 50,
+        priority: draft.priority || 50,
         enabled: true,
         effect: draft.effect,
-        match: { tool_pattern: draft.tool_pattern || undefined },
+        match,
         params: { reason: draft.reason || `Rule: ${draft.name}` },
       }),
     });
+    await refresh();
+  };
+
+  const deleteRule = async (rule: PolicyRule) => {
+    await api(`/rules/${rule.id}`, { method: "DELETE" });
+    await refresh();
+  };
+
+  const reconnectServer = async (name: string) => {
+    await api(`/mcp/servers/${encodeURIComponent(name)}/reconnect`, { method: "POST" });
     await refresh();
   };
 
@@ -208,10 +222,12 @@ export default function Dashboard() {
               onSend={sendChat}
             />
           )}
-          {tab === "rules" && <RulesPanel rules={rules} onCreate={createRule} onToggle={toggleRule} />}
+          {tab === "rules" && (
+            <RulesPanel rules={rules} onCreate={createRule} onToggle={toggleRule} onDelete={deleteRule} />
+          )}
           {tab === "approvals" && <ApprovalsPanel approvals={approvals} onResolve={resolveApproval} />}
           {tab === "audit" && <AuditPanel entries={audit} intact={auditIntegrity} />}
-          {tab === "servers" && <ServersPanel servers={servers} />}
+          {tab === "servers" && <ServersPanel servers={servers} onReconnect={reconnectServer} />}
           {tab === "dryrun" && <DryRunPanel onRun={runDryRun} />}
         </div>
       </main>

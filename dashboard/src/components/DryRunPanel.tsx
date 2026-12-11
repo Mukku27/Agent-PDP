@@ -42,7 +42,27 @@ export function DryRunPanel({
       <div className="space-y-3">
         <label className="block text-xs text-slate-400">
           Tool name
-          <input className="mt-1 w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100" value={draft.tool_name} onChange={(event) => setDraft({ ...draft, tool_name: event.target.value })} />
+          <input
+            className="mt-1 w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100"
+            value={draft.tool_name}
+            onChange={(event) => {
+              const tool_name = event.target.value;
+              setDraft((current) => ({
+                ...current,
+                tool_name,
+                tool_pattern: current.tool_pattern === current.tool_name ? tool_name : current.tool_pattern,
+              }));
+            }}
+          />
+        </label>
+        <label className="block text-xs text-slate-400">
+          Tool pattern
+          <input
+            className="mt-1 w-full bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-sm text-slate-100"
+            value={draft.tool_pattern}
+            placeholder="delete_records"
+            onChange={(event) => setDraft({ ...draft, tool_pattern: event.target.value })}
+          />
         </label>
         <label className="block text-xs text-slate-400">
           Server name

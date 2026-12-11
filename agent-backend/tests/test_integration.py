@@ -78,3 +78,18 @@ async def test_gatekeeper_executes_discovered_query(infra_mcp: MCPConnectionMana
     data = json.loads(result)
     assert data["success"] is True
     assert data["count"] == 3
+
+
+@pytest.mark.asyncio
+async def test_reconnect_keeps_discovered_tools_callable(infra_mcp: MCPConnectionManager):
+    assert any(tool.tool_name == "query_database" for tool in infra_mcp.get_all_tools())
+    assert await infra_mcp.reconnect("infra") is True
+    gatekeeper = _gatekeeper(infra_mcp, [])
+    result = await gatekeeper.handle_tool_call(
+        conversation_id="test",
+        namespaced_tool="infra.query_database",
+        arguments={"table": "users"},
+    )
+    data = json.loads(result)
+    assert data["success"] is True
+    assert data["count"] == 3

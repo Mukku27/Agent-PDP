@@ -6,7 +6,7 @@ ArmorIQ Mini is a local control plane for experimenting with policy around tool-
 
 The API binds to `0.0.0.0` inside Docker so the compose network can reach it. On a host, do not publish ports 8000, 3000, or 8100 to the internet until `API_TOKEN` is set.
 
-When `API_TOKEN` is set, every `/api` route except `/api/health` requires `Authorization: Bearer <token>`. The websocket requires the same value in the `token` query parameter. An empty token leaves those routes open, which is the local default.
+When `API_TOKEN` is set, every `/api` route except `/api/health` requires `Authorization: Bearer <token>`. The websocket requires the same value in the `token` query parameter. An empty token leaves those routes open, which is the local default. That `?token=` value can appear in HTTP server and proxy access logs when `API_TOKEN` is enabled.
 
 `POST /api/mcp/servers` with `transport=stdio` starts a local process chosen by the caller. That route is rejected unless `ALLOW_STDIO_REGISTRATION=true`. Leave the flag false unless you intend to start processes from the API. SSE URLs must be `http` or `https`, must not carry userinfo, and must not target link-local or metadata hosts.
 

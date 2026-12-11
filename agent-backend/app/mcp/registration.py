@@ -32,10 +32,12 @@ def validate_sse_url(url: str) -> str:
         address = ipaddress.ip_address(host)
     except ValueError:
         address = None
-    if address is not None and (
-        address.is_link_local or address.is_multicast or address.is_unspecified
-    ):
-        raise RegistrationError("MCP server URL targets a blocked address")
+    if address is not None:
+        mapped = getattr(address, "ipv4_mapped", None)
+        if mapped is not None:
+            address = mapped
+        if str(address) in _BLOCKED_HOSTS or address.is_link_local or address.is_multicast or address.is_unspecified:
+            raise RegistrationError("MCP server URL targets a blocked address")
     return url.strip()
 
 

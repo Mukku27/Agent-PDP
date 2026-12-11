@@ -16,6 +16,8 @@ jobs:
         run: pip install -e "./agent-backend[dev]"
       - name: Lint
         run: ruff check agent-backend custom-mcp-server
+      - name: Check fly.toml
+        run: python -c "import tomllib; tomllib.load(open('fly.toml', 'rb'))"
       - name: Test
         working-directory: agent-backend
         run: pytest tests -q
@@ -35,3 +37,6 @@ jobs:
       - name: Typecheck
         working-directory: dashboard
         run: npx tsc --noEmit
+      - name: Build
+        working-directory: dashboard
+        run: npm run build

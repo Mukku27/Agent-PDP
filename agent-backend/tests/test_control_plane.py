@@ -60,6 +60,8 @@ def test_sse_url_rejects_metadata_and_credentials():
         validate_sse_url("http://user:pass@127.0.0.1:8100/sse")
     with pytest.raises(RegistrationError):
         validate_sse_url("file:///etc/passwd")
+    with pytest.raises(RegistrationError):
+        validate_sse_url("http://[::ffff:169.254.169.254]/latest/meta-data")
     assert validate_sse_url("http://127.0.0.1:8100/sse") == "http://127.0.0.1:8100/sse"
 
 
@@ -168,6 +170,46 @@ async def test_audit_entries_are_redacted_and_reload(db):
     )
     ok, message = restored.verify_integrity()
     assert ok, message
+
+
+def test_fly_toml_parses():
+    import tomllib
+    from pathlib import Path
+
+    path = Path(__file__).resolve().parents[2] / "fly.toml"
+    with path.open("rb") as handle:
+        data = tomllib.load(handle)
+    assert data["app"] == "armoriq-mini-backend"
+
+
+def test_rule_writes_reject_invalid_shapes():
+    from app.api.routes import router
+
+    app = FastAPI()
+    app.include_router(router, prefix="/api")
+    client = TestClient(app)
+    base = {"name": "example", "effect": "BLOCK", "match": {}, "params": {}}
+
+    assert client.post("/api/rules", json={**base, "effect": "ALLOW_ALL"}).status_code == 422
+    assert client.post("/api/rules", json={**base, "effect": "VALIDATE", "params": {}}).status_code == 422
+    assert client.post("/api/rules", json={**base, "match": {"arg_pattern": "["}}).status_code == 422
+    assert client.post(
+        "/api/rules",
+        json={**base, "effect": "BUDGET", "params": {"token_limit": 0}},
+    ).status_code == 422
+    assert client.patch("/api/rules/missing", json={"effect": "NOPE"}).status_code == 422
+    assert client.patch("/api/rules/missing", json={"effect": "VALIDATE"}).status_code == 422
+    assert client.patch("/api/rules/missing", json={"match": {"arg_pattern": "["}}).status_code == 422
+
+    from app.api.routes import CreateRuleRequest, UpdateRuleRequest
+
+    CreateRuleRequest(
+        name="path",
+        effect="VALIDATE",
+        params={"type": "path_prefix", "arg_path": "path", "prefix": "/workspace/"},
+    )
+    CreateRuleRequest(name="budget", effect="BUDGET", params={})
+    UpdateRuleRequest(enabled=False)
 
 
 class _UnusedApprovals:

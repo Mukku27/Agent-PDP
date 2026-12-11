@@ -39,7 +39,7 @@ An empty match matches every call. The budget rule uses that on purpose. Enabled
 
 `VALIDATE` checks one argument. `params.type` is `path_prefix`, `regex`, or `allowed_values`. A failure becomes a block. The seeded deploy rule allows only `staging` and `production`.
 
-`BUDGET` sets the conversation token limit from `params.token_limit` and rejects the call when the metered total would pass it. Each tool round currently meters a fixed amount from the agent loop.
+`BUDGET` sets the conversation token limit from `params.token_limit` and rejects the call when the metered total would pass it. Each model turn meters `usage_metadata.total_token_count` from Gemini, or the prompt count plus the candidate count when the total is absent. When one turn returns several tool calls, that total is charged once. If the response has no usage metadata, the turn meters 100 tokens.
 
 `ALLOW` marks the call as permitted if no earlier or later rule blocks it.
 

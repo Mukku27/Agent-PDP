@@ -55,7 +55,7 @@ class MCPConnectionManager:
     async def connect_stdio(self, name: str, command: str, args: list[str] | None = None) -> ServerConnection:
         async with self._lock:
             if name in self._servers:
-                await self.disconnect(name)
+                await self._disconnect_unlocked(name)
             conn = ServerConnection(name=name, transport="stdio", command=command, args=args or [])
             return await self._start(conn)
 
@@ -63,7 +63,7 @@ class MCPConnectionManager:
         """Connect a remote MCP server over SSE."""
         async with self._lock:
             if name in self._servers:
-                await self.disconnect(name)
+                await self._disconnect_unlocked(name)
             conn = ServerConnection(name=name, transport="sse", url=url)
             try:
                 return await self._start(conn)
@@ -217,35 +217,50 @@ class MCPConnectionManager:
             raise RuntimeError(f"Tool call failed on '{server_name}.{tool_name}': {e}") from e
 
     async def reconnect(self, name: str) -> bool:
-        conn = self._servers.get(name)
-        if not conn:
-            return False
-        try:
+        async with self._lock:
+            conn = self._servers.get(name)
+            if not conn:
+                return False
             saved = ServerConnection(
                 name=conn.name,
                 transport=conn.transport,
                 command=conn.command,
-                args=conn.args,
+                args=list(conn.args),
                 url=conn.url,
             )
-            await self.disconnect(name)
-            if saved.transport == "stdio" and saved.command:
-                await self.connect_stdio(saved.name, saved.command, saved.args)
-            elif saved.transport == "sse" and saved.url:
-                await self.connect_sse(saved.name, saved.url)
-            return True
-        except Exception:
-            return False
+            await self._disconnect_unlocked(name)
+            try:
+                if saved.transport == "stdio" and saved.command:
+                    await self._start(
+                        ServerConnection(
+                            name=saved.name,
+                            transport="stdio",
+                            command=saved.command,
+                            args=saved.args,
+                        )
+                    )
+                elif saved.transport == "sse" and saved.url:
+                    await self._start(ServerConnection(name=saved.name, transport="sse", url=saved.url))
+                else:
+                    return False
+                return True
+            except Exception:
+                return False
 
-    async def disconnect(self, name: str) -> None:
+    async def _disconnect_unlocked(self, name: str) -> None:
         conn = self._servers.pop(name, None)
         if not conn:
             return
         await self._finish(conn)
 
+    async def disconnect(self, name: str) -> None:
+        async with self._lock:
+            await self._disconnect_unlocked(name)
+
     async def disconnect_all(self) -> None:
-        for name in list(self._servers.keys()):
-            await self.disconnect(name)
+        async with self._lock:
+            for name in list(self._servers.keys()):
+                await self._disconnect_unlocked(name)
 
     def list_servers(self) -> list[dict[str, Any]]:
         return [

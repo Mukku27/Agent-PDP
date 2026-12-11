@@ -162,25 +162,42 @@ class PolicyEvaluator:
             value = get_nested_value(intent.arguments, m.arg_path) if "." in m.arg_path else intent.arguments.get(m.arg_path)
             if value is None:
                 return False
-            if not re.search(m.arg_pattern, str(value)):
+            try:
+                matched = re.search(m.arg_pattern, str(value))
+            except re.error:
+                return False
+            if not matched:
                 return False
         return True
 
     def _run_validation(self, arguments: dict[str, Any], params: dict[str, Any]) -> list[str]:
-        errors: list[str] = []
+        """Fail closed when a VALIDATE rule is missing fields, instead of raising."""
         vtype = params.get("type", "")
+        arg_path = params.get("arg_path")
+        if not isinstance(arg_path, str) or not arg_path:
+            return ["VALIDATE rule is missing params.arg_path"]
 
         if vtype == "path_prefix":
-            err = validate_path_prefix(arguments, params["arg_path"], params["prefix"])
-            if err:
-                errors.append(err)
-        elif vtype == "regex":
-            err = validate_regex(arguments, params["arg_path"], params["pattern"])
-            if err:
-                errors.append(err)
-        elif vtype == "allowed_values":
-            err = validate_allowed_values(arguments, params["arg_path"], params["allowed"])
-            if err:
-                errors.append(err)
+            prefix = params.get("prefix")
+            if not isinstance(prefix, str):
+                return ["VALIDATE path_prefix rule is missing params.prefix"]
+            err = validate_path_prefix(arguments, arg_path, prefix)
+            return [err] if err else []
 
-        return errors
+        if vtype == "regex":
+            pattern = params.get("pattern")
+            if not isinstance(pattern, str):
+                return ["VALIDATE regex rule is missing params.pattern"]
+            err = validate_regex(arguments, arg_path, pattern)
+            return [err] if err else []
+
+        if vtype == "allowed_values":
+            allowed = params.get("allowed")
+            if not isinstance(allowed, list):
+                return ["VALIDATE allowed_values rule is missing params.allowed"]
+            err = validate_allowed_values(arguments, arg_path, allowed)
+            return [err] if err else []
+
+        if not vtype:
+            return ["VALIDATE rule is missing params.type"]
+        return [f"VALIDATE rule has unknown type '{vtype}'"]

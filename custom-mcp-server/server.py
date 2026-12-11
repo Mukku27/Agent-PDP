@@ -159,9 +159,11 @@ def main() -> None:
     if transport == "sse":
         host = os.environ.get("MCP_HOST", "0.0.0.0")
         port = int(os.environ.get("MCP_PORT", "8100"))
+        # MCP Python SDK 2.x: MCPServer.run forwards host and port to run_sse_async.
+        # They are not constructor arguments on MCPServer.
         mcp.run(transport="sse", host=host, port=port)
-    else:
-        mcp.run(transport="stdio")
+        return
+    mcp.run(transport="stdio")
 
 
 if __name__ == "__main__":
