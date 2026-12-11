@@ -8,7 +8,7 @@ COPY agent-backend/pyproject.toml ./agent-backend/
 COPY custom-mcp-server/ ./custom-mcp-server/
 
 RUN cd agent-backend && uv pip install --system -e . && \
-    cd /app/custom-mcp-server && uv pip install --system mcp fastmcp uvicorn
+    cd /app/custom-mcp-server && uv pip install --system "mcp>=2.0.0,<3" uvicorn
 
 COPY agent-backend/ ./agent-backend/
 

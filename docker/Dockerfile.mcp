@@ -1,7 +1,7 @@
 FROM python:3.12-slim
 
 WORKDIR /app
-RUN pip install --no-cache-dir mcp fastmcp uvicorn
+RUN pip install --no-cache-dir "mcp>=2.0.0,<3" uvicorn
 
 COPY custom-mcp-server/ ./
 

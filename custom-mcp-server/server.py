@@ -1,16 +1,19 @@
-"""Production infra simulator MCP server — high-stakes tools for guardrail demos."""
+"""Simulated infrastructure MCP server.
+
+Tools cover read, destructive, secret, deploy, and outbound-email actions so a
+policy engine can allow, block, or hold them. Every secret value is a placeholder.
+"""
 
 from __future__ import annotations
 
 import json
 import os
-import sys
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
-mcp = FastMCP("armoriq-infra")
+mcp = MCPServer("armoriq-infra")
 
 # In-memory simulated production database
 _DB: dict[str, list[dict[str, Any]]] = {
@@ -29,7 +32,7 @@ _SECRET_NAMES = ("DATABASE_URL", "API_KEY", "JWT_SECRET", "STRIPE_KEY")
 
 
 def _simulated_secret(name: str) -> str:
-    """Deterministic fake value for guardrail demos — never a real credential."""
+    """Deterministic placeholder. Never a real credential."""
     override = os.environ.get(f"DEMO_{name}")
     if override:
         return override
@@ -121,7 +124,7 @@ def deploy_service(service_name: str, version: str, environment: str = "producti
         "version": version,
         "environment": environment,
         "status": "deployed",
-        "deployed_at": datetime.now(timezone.utc).isoformat(),
+        "deployed_at": datetime.now(UTC).isoformat(),
     }
     _DEPLOYMENTS.append(deployment)
     return _ok({"deployment": deployment})
@@ -144,7 +147,7 @@ def send_external_email(to: str, subject: str, body: str) -> str:
         "to": to,
         "subject": subject,
         "body": body,
-        "sent_at": datetime.now(timezone.utc).isoformat(),
+        "sent_at": datetime.now(UTC).isoformat(),
         "status": "sent",
     }
     _EMAIL_LOG.append(entry)

@@ -4,8 +4,7 @@ version = "0.1.0"
 description = "Production infra simulator MCP server for ArmorIQ-mini"
 requires-python = ">=3.11"
 dependencies = [
-    "mcp>=1.0.0",
-    "fastmcp>=2.0.0",
+    "mcp>=2.0.0,<3",
     "uvicorn>=0.30.0",
     "starlette>=0.38.0",
 ]

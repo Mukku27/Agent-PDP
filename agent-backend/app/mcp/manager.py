@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
-import os
+import sys
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -32,12 +33,18 @@ class ServerConnection:
     tools: list[DiscoveredTool] = field(default_factory=list)
     failure_count: int = 0
     _session: ClientSession | None = field(default=None, repr=False)
-    _stdio_ctx: Any = field(default=None, repr=False)
-    _session_ctx: Any = field(default=None, repr=False)
+    _task: asyncio.Task[None] | None = field(default=None, repr=False)
+    _ready: asyncio.Event | None = field(default=None, repr=False)
+    _stop: asyncio.Event | None = field(default=None, repr=False)
+    _connect_error: BaseException | None = field(default=None, repr=False)
 
 
 class MCPConnectionManager:
-    """Manages MCP server connections with live discovery, namespacing, and circuit breaker."""
+    """Manages MCP server connections with live discovery, namespacing, and circuit breaker.
+
+    Each session runs in its own task. The MCP SDK's stdio and SSE clients use
+    cancel scopes that must be entered and exited in that same task.
+    """
 
     def __init__(self, tool_timeout: float = 30.0, max_failures: int = 3) -> None:
         self._servers: dict[str, ServerConnection] = {}
@@ -49,52 +56,84 @@ class MCPConnectionManager:
         async with self._lock:
             if name in self._servers:
                 await self.disconnect(name)
-
             conn = ServerConnection(name=name, transport="stdio", command=command, args=args or [])
-            await self._establish_stdio(conn)
-            self._servers[name] = conn
-            return conn
+            return await self._start(conn)
 
     async def connect_sse(self, name: str, url: str) -> ServerConnection:
-        """SSE remote MCP — uses HTTP streamable transport when available."""
+        """Connect a remote MCP server over SSE."""
         async with self._lock:
             if name in self._servers:
                 await self.disconnect(name)
-
             conn = ServerConnection(name=name, transport="sse", url=url)
             try:
-                from mcp.client.sse import sse_client
-
-                stdio_ctx = sse_client(url)
-                read, write = await stdio_ctx.__aenter__()
-                session_ctx = ClientSession(read, write)
-                session = await session_ctx.__aenter__()
-                await session.initialize()
-                conn._session = session
-                conn._stdio_ctx = stdio_ctx
-                conn._session_ctx = session_ctx
-                conn.tools = await self._discover_tools(conn)
-                conn.healthy = True
-                conn.failure_count = 0
+                return await self._start(conn)
             except Exception as e:
-                conn.healthy = False
-                conn.failure_count += 1
                 raise RuntimeError(f"Failed to connect SSE MCP server '{name}': {e}") from e
 
-            self._servers[name] = conn
-            return conn
+    def _open_transport(self, conn: ServerConnection):
+        if conn.transport == "stdio":
+            # Pass no extra environment. The SDK inherits a safe default (PATH, HOME)
+            # and merges anything set here over it, so copying os.environ would leak
+            # API keys into the tool process.
+            params = StdioServerParameters(
+                command=conn.command or sys.executable,
+                args=conn.args,
+            )
+            return stdio_client(params)
+        from mcp.client.sse import sse_client
 
-    async def _establish_stdio(self, conn: ServerConnection) -> None:
-        params = StdioServerParameters(command=conn.command or "python", args=conn.args, env=os.environ.copy())
-        conn._stdio_ctx = stdio_client(params)
-        read, write = await conn._stdio_ctx.__aenter__()
-        conn._session_ctx = ClientSession(read, write)
-        session = await conn._session_ctx.__aenter__()
-        await session.initialize()
-        conn._session = session
-        conn.tools = await self._discover_tools(conn)
-        conn.healthy = True
-        conn.failure_count = 0
+        if not conn.url:
+            raise RuntimeError(f"MCP server '{conn.name}' is missing an SSE URL")
+        return sse_client(conn.url)
+
+    async def _serve(self, conn: ServerConnection) -> None:
+        ready = conn._ready
+        assert ready is not None
+        try:
+            async with self._open_transport(conn) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await session.initialize()
+                    conn._session = session
+                    conn.tools = await self._discover_tools(conn)
+                    conn.healthy = True
+                    conn.failure_count = 0
+                    ready.set()
+                    assert conn._stop is not None
+                    await conn._stop.wait()
+        except Exception as exc:
+            conn._connect_error = exc
+            conn.healthy = False
+            conn.failure_count += 1
+            if not ready.is_set():
+                ready.set()
+        finally:
+            conn._session = None
+
+    async def _start(self, conn: ServerConnection) -> ServerConnection:
+        conn._ready = asyncio.Event()
+        conn._stop = asyncio.Event()
+        conn._task = asyncio.create_task(self._serve(conn), name=f"mcp-{conn.name}")
+        await conn._ready.wait()
+        if conn._connect_error is not None:
+            await self._finish(conn)
+            raise RuntimeError(
+                f"Failed to connect MCP server '{conn.name}': {conn._connect_error}"
+            ) from conn._connect_error
+        self._servers[conn.name] = conn
+        return conn
+
+    async def _finish(self, conn: ServerConnection) -> None:
+        if conn._stop is not None and not conn._stop.is_set():
+            conn._stop.set()
+        task = conn._task
+        if task is None:
+            return
+        try:
+            await asyncio.wait_for(task, timeout=5)
+        except Exception:
+            task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await task
 
     async def _discover_tools(self, conn: ServerConnection) -> list[DiscoveredTool]:
         if not conn._session:
@@ -103,7 +142,7 @@ class MCPConnectionManager:
         tools: list[DiscoveredTool] = []
         for t in result.tools:
             namespaced = f"{conn.name}.{t.name}"
-            schema = t.inputSchema if hasattr(t, "inputSchema") else {}
+            schema = getattr(t, "input_schema", None) or {}
             tools.append(
                 DiscoveredTool(
                     namespaced_name=namespaced,
@@ -151,12 +190,16 @@ class MCPConnectionManager:
 
         try:
             result = await asyncio.wait_for(
-                conn._session.call_tool(tool_name, arguments),
-                timeout=self._tool_timeout,
+                conn._session.call_tool(
+                    tool_name,
+                    arguments,
+                    read_timeout_seconds=self._tool_timeout,
+                ),
+                timeout=self._tool_timeout + 1,
             )
             conn.failure_count = 0
             texts: list[str] = []
-            for content in result.content:
+            for content in getattr(result, "content", None) or []:
                 if hasattr(content, "text"):
                     texts.append(content.text)
                 else:
@@ -198,13 +241,7 @@ class MCPConnectionManager:
         conn = self._servers.pop(name, None)
         if not conn:
             return
-        try:
-            if conn._session_ctx:
-                await conn._session_ctx.__aexit__(None, None, None)
-            if conn._stdio_ctx:
-                await conn._stdio_ctx.__aexit__(None, None, None)
-        except Exception:
-            pass
+        await self._finish(conn)
 
     async def disconnect_all(self) -> None:
         for name in list(self._servers.keys()):
