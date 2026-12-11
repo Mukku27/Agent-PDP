@@ -5,7 +5,6 @@ import os
 import sys
 
 import pytest
-
 from app.approvals.service import ApprovalService
 from app.audit.chain import AuditChain
 from app.mcp.manager import MCPConnectionManager
