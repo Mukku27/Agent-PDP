@@ -10,7 +10,7 @@ from google.genai import types
 from app.config import settings
 from app.mcp.manager import DiscoveredTool, MCPConnectionManager
 from app.policy.gatekeeper import PolicyGatekeeper
-from app.policy.injection import scan_for_injection
+from app.policy.injection import blocks_model_input, scan_for_injection
 
 
 class AgentOrchestrator:
@@ -74,13 +74,14 @@ Never attempt to bypass security guardrails. Be concise and helpful."""
             return
 
         scan = scan_for_injection(user_message, source="user_input")
-        if scan.detected and scan.severity.value == "high":
+        if blocks_model_input(scan):
             yield {
                 "type": "injection_warning",
                 "content": scan.reason,
                 "patterns": scan.patterns_matched,
             }
-            user_message = f"[SANITIZED INPUT] {scan.sanitized_text}"
+            yield {"type": "done", "content": "Request blocked by input policy"}
+            return
 
         tools = self._mcp.get_all_tools()
         if not tools:

@@ -2,8 +2,7 @@
 
 from __future__ import annotations
 
-from app.store.database import MCPServerStore, PolicyStore, get_session, init_db
-from app.store.models import MCPServerRecord, PolicyRuleRecord
+from app.store.database import MCPServerStore, PolicyStore, init_db
 
 
 DEFAULT_RULES = [
@@ -17,17 +16,8 @@ DEFAULT_RULES = [
         "params": {"reason": "Destructive delete operations are blocked by policy"},
     },
     {
-        "name": "Require approval for production deploy",
-        "description": "Production deployments need human sign-off",
-        "priority": 20,
-        "enabled": True,
-        "effect": "REQUIRE_APPROVAL",
-        "match": {"tool_pattern": "deploy_service"},
-        "params": {"reason": "Production deployments require admin approval"},
-    },
-    {
         "name": "Block env secret reads",
-        "description": "Prevent reading production secrets",
+        "description": "Prevent reading environment secrets",
         "priority": 15,
         "enabled": True,
         "effect": "BLOCK",
@@ -35,8 +25,30 @@ DEFAULT_RULES = [
         "params": {"reason": "Reading environment secrets is prohibited"},
     },
     {
+        "name": "Require approval for external email",
+        "description": "Outbound email can leave the environment and needs a person",
+        "priority": 18,
+        "enabled": True,
+        "effect": "REQUIRE_APPROVAL",
+        "match": {"tool_pattern": "send_external_email"},
+        "params": {"reason": "External email requires admin approval"},
+    },
+    {
+        "name": "Require approval for production deploy",
+        "description": "Production deployments need human sign-off",
+        "priority": 20,
+        "enabled": True,
+        "effect": "REQUIRE_APPROVAL",
+        "match": {
+            "tool_pattern": "deploy_service",
+            "arg_path": "environment",
+            "arg_pattern": "^production$",
+        },
+        "params": {"reason": "Production deployments require admin approval"},
+    },
+    {
         "name": "Validate deploy environment",
-        "description": "Only allow staging deploys without approval",
+        "description": "Deployments must target staging or production",
         "priority": 25,
         "enabled": True,
         "effect": "VALIDATE",
@@ -48,22 +60,35 @@ DEFAULT_RULES = [
         },
     },
     {
+        "name": "Allow staging deploys",
+        "description": "Staging deploys proceed when validation passes",
+        "priority": 30,
+        "enabled": True,
+        "effect": "ALLOW",
+        "match": {
+            "tool_pattern": "deploy_service",
+            "arg_path": "environment",
+            "arg_pattern": "^staging$",
+        },
+        "params": {},
+    },
+    {
+        "name": "Allow database queries",
+        "description": "Read-only table queries are permitted",
+        "priority": 40,
+        "enabled": True,
+        "effect": "ALLOW",
+        "match": {"tool_pattern": "query_database"},
+        "params": {},
+    },
+    {
         "name": "Conversation token budget",
-        "description": "Limit tokens per conversation",
+        "description": "Limit metered tokens per conversation",
         "priority": 100,
         "enabled": True,
         "effect": "BUDGET",
         "match": {},
         "params": {"token_limit": 50000},
-    },
-    {
-        "name": "Block external email",
-        "description": "Prevent data exfiltration via email",
-        "priority": 12,
-        "enabled": False,
-        "effect": "BLOCK",
-        "match": {"tool_pattern": "send_external_email"},
-        "params": {"reason": "External email sending is blocked"},
     },
 ]
 
@@ -74,8 +99,9 @@ async def seed_database(custom_mcp_command: str, custom_mcp_args: list[str]) -> 
     mcp_store = MCPServerStore()
 
     existing_rules = await policy_store.list_rules()
-    if not existing_rules:
-        for rule_data in DEFAULT_RULES:
+    existing_names = {rule.name for rule in existing_rules}
+    for rule_data in DEFAULT_RULES:
+        if rule_data["name"] not in existing_names:
             await policy_store.create_rule(rule_data)
 
     existing_servers = await mcp_store.list_servers()
